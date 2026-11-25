@@ -178,7 +178,7 @@ run_checks(
 
   auto negated =
     *ones |
-    fiat::transform_with(*kept, fiat::multiplies {}) |
+    vkpp::gpu::transform_with(*kept, fiat::multiplies {}) |
     vkpp::gpu::execute(context);
   if (!negated) { return false; }
 
