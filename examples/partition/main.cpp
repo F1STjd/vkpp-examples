@@ -1,0 +1,131 @@
+import std;
+
+import vkpp.diagnostics;
+import vkpp.gpu;
+import fiat;
+
+namespace
+{
+
+constexpr std::uint32_t bucket_count {256U};
+constexpr std::uint32_t element_count {256U * 1'024U + 17U};
+
+constexpr auto partition_graph = fiat::stable_bucket_partition<bucket_count, 1U>(
+  element_count, fiat::digit<8U> {}, 0U);
+
+static_assert(partition_graph.analysis.requirements.table_bytes == 1'049'600UZ);
+static_assert(partition_graph.analysis.requirements.scratch_bytes == 4'104UZ);
+static_assert(partition_graph.analysis.requirements.ping_pong_bytes == 0UZ);
+static_assert(partition_graph.analysis.dispatch_count == 4UZ);
+static_assert(partition_graph.analysis.barrier_count == 3UZ);
+
+auto
+run_checks(vkpp::gpu::context& context) -> bool
+{
+  const auto source = [] -> auto { return partition_graph; };
+
+  auto host_keys =
+    std::views::iota(0U, element_count) |
+    std::views::transform([](std::uint32_t index) -> std::uint32_t {
+      return index % bucket_count;
+    }) |
+    std::ranges::to<std::vector>();
+  auto host_companions =
+    std::views::iota(0U, element_count) | std::ranges::to<std::vector>();
+
+  auto keys_input        = context.upload<std::uint32_t>(host_keys);
+  auto companions_input  = context.upload<std::uint32_t>(host_companions);
+  auto keys_output       = context.allocate<std::uint32_t>(element_count);
+  auto companions_output = context.allocate<std::uint32_t>(element_count);
+  if (!keys_input || !companions_input || !keys_output || !companions_output)
+  {
+    return false;
+  }
+
+  const auto sizes = vkpp::gpu::workspace_requirements(
+    context,
+    source,
+    *keys_input,
+    *companions_input,
+    *keys_output,
+    *companions_output);
+  std::println(
+    "workspace: table {}, ping_pong {}, scratch {}",
+    sizes.table_bytes,
+    sizes.ping_pong_bytes,
+    sizes.scratch_bytes);
+
+  auto workspace = context.allocate_workspace(sizes);
+  if (!workspace) { return false; }
+
+  const auto status = vkpp::gpu::run(
+    context,
+    source,
+    *workspace,
+    vkpp::gpu::zip(*keys_input, *companions_input),
+    *keys_output,
+    *companions_output);
+  if (!status) { return false; }
+
+  auto downloaded_keys       = context.download(*keys_output);
+  auto downloaded_companions = context.download(*companions_output);
+  if (!downloaded_keys || !downloaded_companions) { return false; }
+  if (
+    downloaded_keys->size() != element_count ||
+    downloaded_companions->size() != element_count)
+  {
+    return false;
+  }
+
+  const auto& result_keys       = *downloaded_keys;
+  const auto& result_companions = *downloaded_companions;
+
+  const bool exact = std::ranges::all_of(
+    std::views::indices(bucket_count), [ & ](std::uint32_t bucket) -> bool {
+      const std::uint32_t bucket_size {1'024U + (bucket < 17U ? 1U : 0U)};
+      const std::uint32_t bucket_base {
+        1'024U * bucket + std::min(bucket, 17U),
+      };
+      return std::ranges::all_of(
+        std::views::indices(bucket_size), [ & ](std::uint32_t rank) -> bool {
+          const std::uint32_t position {bucket_base + rank};
+          return result_keys[ position ] == bucket &&
+                 result_companions[ position ] == bucket + bucket_count * rank;
+        });
+    });
+
+  return exact;
+}
+
+} // namespace
+
+auto
+main() -> int
+{
+  std::array<vkpp::diagnostic_record, 64> records {};
+  vkpp::diagnostic_buffer                 diagnostics {
+    records,
+    vkpp::diagnostic_severity::warning,
+  };
+
+  bool exact {false};
+  {
+    auto context = vkpp::gpu::context::create({
+      .name              = "partition",
+      .enable_validation = true,
+      .diagnostics       = diagnostics,
+      .group_size        = 256U,
+    });
+    if (!context) { return 1; }
+    exact = run_checks(*context);
+  }
+
+  std::ranges::for_each(
+    std::span {records}.first(std::min(diagnostics.size(), records.size())),
+    [](const vkpp::diagnostic_record& record) -> void {
+      std::println(
+        "diagnostic: {}",
+        std::string_view {record.text.data(), record.text_size});
+    });
+  return exact && diagnostics.size() == 0UZ ? 0 : 1;
+}
