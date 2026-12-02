@@ -945,13 +945,13 @@ run_w5_select(
     return {};
   }
 
-  auto flags      = context.allocate<std::uint32_t>(count);
-  auto indices    = context.allocate<std::uint32_t>(count);
-  auto values     = context.allocate<std::uint32_t>(count);
-  auto kept_count = context.allocate<std::uint32_t>(1U);
-  const auto sizes = vkpp::gpu::workspace_requirements(
+  auto       flags      = context.allocate<std::uint32_t>(count);
+  auto       indices    = context.allocate<std::uint32_t>(count);
+  auto       values     = context.allocate<std::uint32_t>(count);
+  auto       kept_count = context.allocate<std::uint32_t>(1U);
+  const auto sizes      = vkpp::gpu::workspace_requirements(
     context, *flags | fiat::exclusive_scan(fiat::plus {}, 0U));
-  auto workspace  = context.allocate_workspace(sizes);
+  auto workspace = context.allocate_workspace(sizes);
   if (!flags) { return std::unexpected {flags.error()}; }
   if (!indices) { return std::unexpected {indices.error()}; }
   if (!values) { return std::unexpected {values.error()}; }
