@@ -99,7 +99,7 @@ struct command_line_options
   std::size_t                  timed_iterations {default_timed_iterations};
   std::optional<std::uint32_t> pass_index {};
   std::optional<std::string>   output_path {};
-  double                       specification_bandwith_gigabytes_per_second {
+  double                       specification_bandwidth_gigabytes_per_second {
     default_specification_bandwidth_gigabytes_per_second,
   };
 };
@@ -237,7 +237,7 @@ parse_command_line(int argument_count, char** arguments)
       if (!value) { return std::nullopt; }
       options.output_path = std::string {*value};
     }
-    else if (argument == "--specification-bandwith")
+    else if (argument == "--specification-bandwidth")
     {
       const auto value = require_value(argument);
       if (!value) { return std::nullopt; }
@@ -245,10 +245,10 @@ parse_command_line(int argument_count, char** arguments)
       if (!parsed || *parsed <= 0.0)
       {
         std::cerr << std::format(
-          "Invalid --specification-bandwith value: {}\n", *value);
+          "Invalid --specification-bandwidth value: {}\n", *value);
         return std::nullopt;
       }
-      options.specification_bandwith_gigabytes_per_second = *parsed;
+      options.specification_bandwidth_gigabytes_per_second = *parsed;
     }
     else
     {
@@ -287,7 +287,7 @@ summarize_samples(std::span<const double> samples_nanoseconds)
 
   std::size_t low_index {};
   std::size_t high_index {count - 1U};
-  if (count == 10U)
+  if (count == 100U)
   {
     low_index  = 39U;
     high_index = 60U;
@@ -466,7 +466,7 @@ format_secondary_comment(const benchmark_row& row) -> std::string
     row.workspace_bytes);
 }
 
-[[noidscard]]
+[[nodiscard]]
 inline
 auto
 generate_small_integer_floats(
@@ -482,7 +482,7 @@ generate_small_integer_floats(
   return values;
 }
 
-[[noidscard]]
+[[nodiscard]]
 inline
 auto
 generate_raw_uint32(
@@ -498,7 +498,7 @@ generate_raw_uint32(
   return values;
 }
 
-[[noidscard]]
+[[nodiscard]]
 inline
 auto
 generate_uniform_buckets_uint32(
@@ -513,7 +513,7 @@ generate_uniform_buckets_uint32(
   return values;
 }
 
-[[noidscard]]
+[[nodiscard]]
 inline
 auto
 generate_constant_uint32(std::uint32_t count, std::uint32_t constant_value)
