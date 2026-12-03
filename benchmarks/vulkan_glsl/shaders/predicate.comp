@@ -1,0 +1,25 @@
+#version 460
+
+layout(local_size_x_id = 0) in;
+
+layout(set = 0, binding = 0, std430) readonly buffer InputBuffer {
+  uint input_elements[];
+};
+
+layout(set = 0, binding = 1, std430) writeonly buffer FlagsBuffer {
+  uint flags[];
+};
+
+layout(push_constant) uniform PushConstants {
+  uint count;
+  uint first;
+  uint mask;
+} push_constants;
+
+void main() {
+  uint index = push_constants.first + gl_GlobalInvocationID.x;
+  if (index < push_constants.count) {
+    bool keep = (input_elements[index] & push_constants.mask) == 0u;
+    flags[index] = keep ? 1u : 0u;
+  }
+}

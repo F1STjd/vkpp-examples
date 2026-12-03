@@ -1,0 +1,81 @@
+#version 460
+#extension GL_KHR_memory_scope_semantics : enable
+
+layout(local_size_x_id = 0) in;
+layout(constant_id = 1) const bool scan_exclusive = false;
+
+layout(set = 0, binding = 0, std430) readonly buffer InputBuffer {
+  uint input_elements[];
+};
+
+layout(set = 0, binding = 1, std430) writeonly buffer OutputBuffer {
+  uint output_elements[];
+};
+
+layout(set = 0, binding = 2, std430) readonly buffer ScratchBuffer {
+  uint counter;
+  uint grand_total;
+  uint partials[];
+};
+
+layout(push_constant) uniform PushConstants {
+  uint count;
+  uint identity;
+} push_constants;
+
+shared uint shared_values[gl_WorkGroupSize.x];
+
+uint group_scan(uint value) {
+  uint local = gl_LocalInvocationID.x;
+  controlBarrier(gl_ScopeWorkgroup, gl_ScopeWorkgroup, gl_StorageSemanticsShared, gl_SemanticsAcquireRelease);
+  shared_values[local] = value;
+  controlBarrier(gl_ScopeWorkgroup, gl_ScopeWorkgroup, gl_StorageSemanticsShared, gl_SemanticsAcquireRelease);
+
+  uint current = value;
+  for (uint offset = 1u; offset < gl_WorkGroupSize.x; offset <<= 1u) {
+    if (local >= offset) {
+      current = shared_values[local - offset] + current;
+    }
+    controlBarrier(gl_ScopeWorkgroup, gl_ScopeWorkgroup, gl_StorageSemanticsShared, gl_SemanticsAcquireRelease);
+    shared_values[local] = current;
+    controlBarrier(gl_ScopeWorkgroup, gl_ScopeWorkgroup, gl_StorageSemanticsShared, gl_SemanticsAcquireRelease);
+  }
+  return current;
+}
+
+void main() {
+  uint local = gl_LocalInvocationID.x;
+  uint group = gl_WorkGroupID.x;
+  uint groups = gl_NumWorkGroups.x;
+
+  uint last_lane = gl_WorkGroupSize.x - 1u;
+  uint tiles = (push_constants.count + last_lane) / gl_WorkGroupSize.x;
+  uint last_group = groups - 1u;
+  uint tiles_per_group = (tiles + last_group) / groups;
+  uint first_tile = group * tiles_per_group;
+  uint end_tile = min(first_tile + tiles_per_group, tiles);
+
+  uint carry = partials[group];
+  bool has_previous = (local > 0u);
+  uint previous_lane = local - 1u;
+
+  for (uint tile = first_tile; tile < end_tile; ++tile) {
+    uint index = tile * gl_WorkGroupSize.x + local;
+    uint value = (index < push_constants.count) ? input_elements[index] : push_constants.identity;
+    uint inclusive = group_scan(value);
+    uint tile_total = shared_values[last_lane];
+
+    uint prefix;
+    if (scan_exclusive) {
+      prefix = has_previous ? (carry + shared_values[previous_lane]) : carry;
+    } else {
+      prefix = carry + inclusive;
+    }
+
+    if (index < push_constants.count) {
+      output_elements[index] = prefix;
+    }
+
+    carry = carry + tile_total;
+  }
+}

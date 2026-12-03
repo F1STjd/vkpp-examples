@@ -1,0 +1,42 @@
+#version 460
+
+layout(local_size_x_id = 0) in;
+
+layout(set = 0, binding = 0, std430) readonly buffer InputBuffer {
+  uint input_elements[];
+};
+
+layout(set = 0, binding = 1, std430) writeonly buffer OutputBuffer {
+  uint output_elements[];
+};
+
+layout(set = 0, binding = 2, std430) readonly buffer FlagsBuffer {
+  uint flags[];
+};
+
+layout(set = 0, binding = 3, std430) readonly buffer IndicesBuffer {
+  uint indices[];
+};
+
+layout(set = 0, binding = 4, std430) writeonly buffer KeptCountBuffer {
+  uint kept_count[];
+};
+
+layout(push_constant) uniform PushConstants {
+  uint count;
+  uint first;
+} push_constants;
+
+void main() {
+  uint index = push_constants.first + gl_GlobalInvocationID.x;
+  if (index < push_constants.count) {
+    uint flag = flags[index];
+    uint destination = indices[index];
+    if (flag != 0u) {
+      output_elements[destination] = input_elements[index];
+    }
+    if ((index + 1u) == push_constants.count) {
+      kept_count[0] = destination + flag;
+    }
+  }
+}

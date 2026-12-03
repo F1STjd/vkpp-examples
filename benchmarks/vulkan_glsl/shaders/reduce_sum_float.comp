@@ -1,0 +1,78 @@
+#version 460
+#extension GL_KHR_memory_scope_semantics : enable
+
+layout(local_size_x_id = 0) in;
+
+layout(set = 0, binding = 0, std430) readonly buffer InputBuffer {
+  float input_elements[];
+};
+
+layout(set = 0, binding = 1, std430) writeonly buffer ResultBuffer {
+  float result_value[];
+};
+
+layout(set = 0, binding = 2, std430) coherent buffer ScratchBuffer {
+  uint counter;
+  float raw_result;
+  float partials[];
+};
+
+layout(push_constant) uniform PushConstants {
+  uint count;
+  float identity;
+} push_constants;
+
+shared float shared_values[gl_WorkGroupSize.x];
+shared uint shared_flag;
+
+float tree_reduce(float value) {
+  uint local = gl_LocalInvocationID.x;
+  controlBarrier(gl_ScopeWorkgroup, gl_ScopeWorkgroup, gl_StorageSemanticsShared, gl_SemanticsAcquireRelease);
+  shared_values[local] = value;
+  controlBarrier(gl_ScopeWorkgroup, gl_ScopeWorkgroup, gl_StorageSemanticsShared, gl_SemanticsAcquireRelease);
+
+  for (uint stride = gl_WorkGroupSize.x >> 1u; stride > 0u; stride >>= 1u) {
+    if (local < stride) {
+      shared_values[local] = shared_values[local] + shared_values[local + stride];
+    }
+    controlBarrier(gl_ScopeWorkgroup, gl_ScopeWorkgroup, gl_StorageSemanticsShared, gl_SemanticsAcquireRelease);
+  }
+  return shared_values[0];
+}
+
+void main() {
+  uint local = gl_LocalInvocationID.x;
+  uint group = gl_WorkGroupID.x;
+  uint groups = gl_NumWorkGroups.x;
+
+  uint start = group * gl_WorkGroupSize.x + local;
+  uint stride = groups * gl_WorkGroupSize.x;
+
+  float accumulator = push_constants.identity;
+  for (uint index = start; index < push_constants.count; index += stride) {
+    accumulator += input_elements[index];
+  }
+
+  float group_value = tree_reduce(accumulator);
+
+  if (local == 0u) {
+    partials[group] = group_value;
+    memoryBarrierBuffer();
+    uint ticket = atomicAdd(counter, 1u, gl_ScopeDevice, gl_StorageSemanticsBuffer, gl_SemanticsAcquireRelease);
+    shared_flag = (ticket == (groups - 1u)) ? 1u : 0u;
+  }
+
+  controlBarrier(gl_ScopeWorkgroup, gl_ScopeWorkgroup, gl_StorageSemanticsShared | gl_StorageSemanticsBuffer, gl_SemanticsAcquireRelease);
+
+  if (shared_flag != 0u) {
+    float gather_accumulator = push_constants.identity;
+    for (uint gather_index = local; gather_index < groups; gather_index += gl_WorkGroupSize.x) {
+      gather_accumulator += partials[gather_index];
+    }
+    float total = tree_reduce(gather_accumulator);
+    if (local == 0u) {
+      result_value[0] = total;
+      atomicStore(counter, 0u, gl_ScopeDevice, gl_StorageSemanticsBuffer, gl_SemanticsRelease);
+    }
+  }
+}
