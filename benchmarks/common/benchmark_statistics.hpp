@@ -156,12 +156,12 @@ parse_command_line(int argument_count, char** arguments)
   -> std::optional<command_line_options>
 {
   command_line_options options {};
-  std::size_t          index {1UZ};
+  std::size_t          index {1U};
   const auto           total = static_cast<std::size_t>(argument_count);
 
   const auto require_value =
     [ & ](std::string_view flag) -> std::optional<std::string_view> {
-    if (index + 1UZ >= total)
+    if (index + 1U >= total)
     {
       std::cerr << std::format("Missing value for option {}\n", flag);
       return std::nullopt;
@@ -322,7 +322,7 @@ pass_spread_exceeds(
   std::span<const double> pass_medians,
   double maximum_relative_spread = default_maximum_relative_spread) -> bool
 {
-  if (pass_medians.size() < 2UZ) { return false; }
+  if (pass_medians.size() < 2U) { return false; }
   const auto [ minimum_position, maximum_position ] =
     std::ranges::minmax_element(pass_medians);
   if (*minimum_position <= 0.0) { return true; }
