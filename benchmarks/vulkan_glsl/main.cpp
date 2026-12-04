@@ -1,5 +1,3 @@
-#define VULKAN_HPP_NO_CONSTRUCTORS
-#define VULKAN_HPP_NO_UNION_CONSTRUCTORS
 #include <vulkan/vulkan_raii.hpp>
 
 #include "../common/benchmark_statistics.hpp"

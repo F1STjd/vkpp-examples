@@ -56,6 +56,8 @@ target_include_directories(benchmark_vulkan_glsl
     "${CMAKE_CURRENT_SOURCE_DIR}/../common"
 )
 
+target_link_libraries(benchmark_vulkan_glsl PRIVATE $<$<PLATFORM_ID:Windows>:stdc++exp>)
+
 target_compile_definitions(benchmark_vulkan_glsl
   PRIVATE
     VULKAN_HPP_NO_CONSTRUCTORS
