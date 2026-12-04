@@ -1,0 +1,43 @@
+#version 460
+#extension GL_KHR_memory_scope_semantics : enable
+
+layout(local_size_x_id = 0) in;
+layout(constant_id = 1) const uint buckets = 256u;
+
+layout(set = 0, binding = 0, std430) readonly buffer InputBuffer {
+  uint input_elements[];
+};
+
+layout(set = 0, binding = 1, std430) coherent buffer CountsBuffer {
+  uint counts[];
+};
+
+layout(push_constant) uniform PushConstants {
+  uint count;
+  uint first;
+} push_constants;
+
+shared uint shared_counts[buckets];
+
+void main() {
+  uint local = gl_LocalInvocationID.x;
+  for (uint slot = local; slot < buckets; slot += gl_WorkGroupSize.x) {
+    shared_counts[slot] = 0u;
+  }
+  controlBarrier(gl_ScopeWorkgroup, gl_ScopeWorkgroup, gl_StorageSemanticsShared, gl_SemanticsAcquireRelease);
+
+  uint index = push_constants.first + gl_GlobalInvocationID.x;
+  if (index < push_constants.count) {
+    uint bucket = input_elements[index];
+    if (bucket < buckets) {
+      atomicAdd(shared_counts[bucket], 1u, gl_ScopeWorkgroup, gl_StorageSemanticsShared, gl_SemanticsAcquireRelease);
+    }
+  }
+
+  controlBarrier(gl_ScopeWorkgroup, gl_ScopeWorkgroup, gl_StorageSemanticsShared, gl_SemanticsAcquireRelease);
+
+  for (uint merge_slot = local; merge_slot < buckets; merge_slot += gl_WorkGroupSize.x) {
+    uint shared_value = shared_counts[merge_slot];
+    atomicAdd(counts[merge_slot], shared_value, gl_ScopeDevice, gl_StorageSemanticsBuffer, gl_SemanticsAcquireRelease);
+  }
+}
