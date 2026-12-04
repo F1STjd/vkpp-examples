@@ -157,7 +157,13 @@ public:
       queue_create_info.queueCount       = 1U;
       queue_create_info.pQueuePriorities = &queue_priority;
 
+      vk::PhysicalDeviceVulkan13Features vulkan_13_features {};
+      vulkan_13_features.maintenance4 = vk::True;
+      
       vk::DeviceCreateInfo device_create_info {};
+      device_create_info.pNext                = &vulkan_13_features;
+      device_create_info.queueCreateInfoCount = 1U;
+      device_create_info.pQueueCreateInfos    = &queue_create_info;
       device_create_info.queueCreateInfoCount = 1U;
       device_create_info.pQueueCreateInfos    = &queue_create_info;
 
