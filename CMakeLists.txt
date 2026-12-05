@@ -23,7 +23,7 @@ if(NOT DEFINED FETCHCONTENT_SOURCE_DIR_VKPP AND EXISTS "${CMAKE_CURRENT_SOURCE_D
   set(FETCHCONTENT_SOURCE_DIR_VKPP "${CMAKE_CURRENT_SOURCE_DIR}/../Vulkan-pp" CACHE PATH "Local Vulkan-pp checkout (W1 workspace)")
 endif()
 FetchContent_Declare(vkpp
-  GIT_REPOSITORY git@github.com:F1STjd/Vulkan-pp.git
+  GIT_REPOSITORY https://github.com/F1STjd/Vulkan-pp.git
   GIT_TAG        6560c505c5324c81406b522947cac18c8531bec5
   FIND_PACKAGE_ARGS CONFIG)
   set(VKPP_WITH_GPU ON CACHE BOOL "Build vkpp::gpu for the transform example")
