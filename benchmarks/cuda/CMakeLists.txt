@@ -5,8 +5,13 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 if(NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
-  # Default to sm_61 (GTX 1060 dev) and sm_89 (RTX 4500 Ada thesis); override with "native" or "89".
-  # Needs CUDA 12.9 or older for 61; nvcc 12.9 accepts only MSVC 193x (VS 2022) as host compiler on Windows.
+  # Default to 89-real (RTX 4500 Ada) on non-Windows (CUDA 13+ drops sm_61), and 61;89 on Windows;
+  # override with -DCMAKE_CUDA_ARCHITECTURES=native or 89.
+  if(NOT CMAKE_HOST_WIN32)
+    set(CMAKE_CUDA_ARCHITECTURES "89-real" CACHE STRING "CUDA target architectures")
+  else()
+    set(CMAKE_CUDA_ARCHITECTURES "61;89" CACHE STRING "CUDA target architectures")
+  endif()
   set(CMAKE_CUDA_ARCHITECTURES "61;89" CACHE STRING "CUDA target architectures")
 endif()
 
