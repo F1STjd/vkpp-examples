@@ -397,7 +397,56 @@ run_checks(
 
   const std::size_t kernels = context.kernel_count();
   std::println("kernels: {}", kernels);
-  return kernels == 10UZ;
+  if (kernels != 10UZ) { return false; }
+
+  constexpr auto workgroup =
+    fiat::forced_path<fiat::collective_method::workgroup>;
+  const bool workgroup_scans =
+    check_scan(
+      context,
+      floats,
+      fiat::inclusive_scan(fiat::plus {}, 0.0F) | workgroup,
+      inclusive_sums(floats),
+      "workgroup_inclusive_float") &&
+    check_scan(
+      context,
+      floats,
+      fiat::exclusive_scan(fiat::plus {}, 0.0F) | workgroup,
+      exclusive_floats,
+      "workgroup_exclusive_float") &&
+    check_scan(
+      context,
+      large,
+      fiat::inclusive_scan(fiat::plus {}, 0U) | workgroup,
+      inclusive_sums(large),
+      "workgroup_inclusive_uint_large") &&
+    check_scan(
+      context,
+      signed_values,
+      fiat::inclusive_scan(
+        fiat::maximum {}, std::numeric_limits<std::int32_t>::min()) |
+        workgroup,
+      signed_maximum,
+      "workgroup_maximum_int") &&
+    check_scan(
+      context,
+      tile_and_one,
+      fiat::inclusive_scan(fiat::plus {}, 0U) | workgroup,
+      inclusive_sums(tile_and_one),
+      "workgroup_edge_uint_tile_plus_one");
+  if (!workgroup_scans) { return false; }
+
+  const bool subgroup_preferred =
+    vkpp::gpu::select_collective_method(
+      context.capabilities(),
+      context.group_size(),
+      fiat::skeleton_kind::inclusive_scan) == fiat::collective_method::subgroup;
+  const std::size_t all_kernels = context.kernel_count();
+  std::println(
+    "kernels with forced workgroup: {} (preferred scan path: {})",
+    all_kernels,
+    subgroup_preferred ? "subgroup" : "workgroup");
+  return all_kernels == 18UZ;
 }
 
 } // namespace
