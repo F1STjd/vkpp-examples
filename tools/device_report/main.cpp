@@ -1,6 +1,7 @@
 import std;
 import vulkan;
 
+import fiat;
 import vkpp.capabilities;
 import vkpp.gpu;
 
@@ -68,6 +69,49 @@ persistence_mode_name(vkpp::pipeline_persistence_mode mode) -> std::string_view
     return "internal_binary";
   }
   return "unknown";
+}
+
+auto
+collective_method_name(fiat::collective_method method) -> std::string_view
+{
+  switch (method)
+  {
+  case fiat::collective_method::workgroup : return "workgroup";
+  case fiat::collective_method::subgroup  : return "subgroup";
+  }
+  return "unknown";
+}
+
+auto
+format_subgroup_operations(vk::SubgroupFeatureFlags flags) -> std::string
+{
+  struct entry
+  {
+    vk::SubgroupFeatureFlagBits bit;
+    std::string_view            name;
+  };
+  constexpr std::array entries {
+    entry {vk::SubgroupFeatureFlagBits::eBasic, "basic"},
+    entry {vk::SubgroupFeatureFlagBits::eVote, "vote"},
+    entry {vk::SubgroupFeatureFlagBits::eArithmetic, "arithmetic"},
+    entry {vk::SubgroupFeatureFlagBits::eBallot, "ballot"},
+    entry {vk::SubgroupFeatureFlagBits::eShuffle, "shuffle"},
+    entry {vk::SubgroupFeatureFlagBits::eShuffleRelative, "shuffle_relative"},
+    entry {vk::SubgroupFeatureFlagBits::eClustered, "clustered"},
+    entry {vk::SubgroupFeatureFlagBits::eQuad, "quad"},
+    entry {vk::SubgroupFeatureFlagBits::ePartitionedNV, "partitioned"},
+    entry {vk::SubgroupFeatureFlagBits::eRotate, "rotate"},
+    entry {vk::SubgroupFeatureFlagBits::eRotateClustered, "rotate_clustered"},
+  };
+  auto joined =
+    entries |
+    std::views::filter([ flags ](const entry& item) -> bool {
+      return (flags & item.bit) == item.bit;
+    }) |
+    std::views::transform(&entry::name) |
+    std::views::join_with(std::string_view {" | "}) |
+    std::ranges::to<std::string>();
+  return joined.empty() ? "none" : joined;
 }
 
 void
@@ -159,6 +203,9 @@ print_compute_capabilities(const vkpp::compute_capabilities& compute) -> void
     "  subgroup_operations: {:#x}",
     static_cast<std::uint32_t>(compute.subgroup_operations));
   std::println(
+    "  subgroup_operations_names: {}",
+    format_subgroup_operations(compute.subgroup_operations));
+  std::println(
     "  required_subgroup_size_stages: {:#x}",
     static_cast<std::uint32_t>(compute.required_subgroup_size_stages));
   std::println("  subgroup_size_control: {}", compute.subgroup_size_control);
@@ -222,6 +269,39 @@ print_compute_capabilities(const vkpp::compute_capabilities& compute) -> void
     });
 }
 
+auto
+print_collective_paths(const vkpp::gpu::context& context) -> void
+{
+  const auto&         compute    = context.capabilities();
+  const std::uint32_t group_size = context.group_size();
+  std::println("Collective Path Selection (group_size = {}):", group_size);
+  std::println(
+    "  reduce: {}",
+    collective_method_name(
+      vkpp::gpu::select_collective_method(
+        compute, group_size, fiat::skeleton_kind::reduce)));
+  std::println(
+    "  inclusive_scan: {}",
+    collective_method_name(
+      vkpp::gpu::select_collective_method(
+        compute, group_size, fiat::skeleton_kind::inclusive_scan)));
+  std::println(
+    "  exclusive_scan: {}",
+    collective_method_name(
+      vkpp::gpu::select_collective_method(
+        compute, group_size, fiat::skeleton_kind::exclusive_scan)));
+  std::println(
+    "  histogram: {}",
+    collective_method_name(
+      vkpp::gpu::select_collective_method(
+        compute, group_size, fiat::skeleton_kind::histogram)));
+  std::println(
+    "  tile_histogram: {}",
+    collective_method_name(
+      vkpp::gpu::select_collective_method(
+        compute, group_size, fiat::skeleton_kind::tile_histogram)));
+}
+
 } // namespace
 
 auto
@@ -240,4 +320,5 @@ main() -> int
   print_vulkan_device_identity(*context);
   print_selected_capabilities(context->device().selected_capabilities());
   print_compute_capabilities(context->capabilities());
+  print_collective_paths(*context);
 }
