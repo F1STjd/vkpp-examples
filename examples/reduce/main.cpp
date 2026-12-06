@@ -84,13 +84,54 @@ run_checks(vkpp::gpu::context& context) -> bool
     *ones | fiat::reduce(fiat::plus {}, 0U) | vkpp::gpu::execute(context);
   std::println("uint ones 2^24 + 1: {}", large_sum.value_or(0U));
 
+  constexpr auto workgroup =
+    fiat::forced_path<fiat::collective_method::workgroup>;
+  const auto workgroup_uint =
+    *uints |
+    fiat::reduce(fiat::plus {}, 0U) |
+    workgroup |
+    vkpp::gpu::execute(context);
+  const auto workgroup_float =
+    *floats |
+    fiat::reduce(fiat::plus {}, 0.0F) |
+    workgroup |
+    vkpp::gpu::execute(context);
+  const auto workgroup_squares =
+    *ints |
+    fiat::transform(fiat::square {}) |
+    fiat::reduce(fiat::plus {}, 0) |
+    workgroup |
+    vkpp::gpu::execute(context);
+  const auto workgroup_large =
+    *ones |
+    fiat::reduce(fiat::plus {}, 0U) |
+    workgroup |
+    vkpp::gpu::execute(context);
+  if (
+    !workgroup_uint ||
+    !workgroup_float ||
+    !workgroup_squares ||
+    !workgroup_large)
+  {
+    return false;
+  }
+  const bool paths_agree =
+    *workgroup_uint == *uint_sum &&
+    std::bit_cast<std::uint32_t>(*workgroup_float) ==
+      std::bit_cast<std::uint32_t>(*float_sum) &&
+    *workgroup_squares == *square_sum &&
+    large_sum &&
+    *workgroup_large == *large_sum;
+  std::println("forced workgroup path agrees: {}", paths_agree);
+
   return *uint_sum == expected_uint &&
          *float_sum == expected_float &&
          *square_sum == expected_squares &&
          first == expected_uint &&
          second == expected_uint &&
          rejected &&
-         large_sum == large_count;
+         large_sum == large_count &&
+         paths_agree;
 }
 
 } // namespace
