@@ -12,6 +12,11 @@ constexpr std::uint32_t element_count {256U * 1'024U + 17U};
 
 constexpr auto partition_graph = fiat::stable_bucket_partition<bucket_count, 1U>(
   element_count, fiat::digit<8U> {}, 0U);
+constexpr auto workgroup_partition_graph = fiat::stable_bucket_partition<
+  bucket_count,
+  1U,
+  fiat::forced_path_t<fiat::collective_method::workgroup>
+>(element_count, fiat::digit<8U> {}, 0U);
 
 static_assert(partition_graph.analysis.requirements.table_bytes == 1'049'600UZ);
 static_assert(partition_graph.analysis.requirements.scratch_bytes == 4'104UZ);
@@ -22,7 +27,10 @@ static_assert(partition_graph.analysis.barrier_count == 3UZ);
 auto
 run_checks(vkpp::gpu::context& context) -> bool
 {
-  const auto source = [] -> auto { return partition_graph; };
+  const auto source           = [] -> auto { return partition_graph; };
+  const auto workgroup_source = [] -> auto {
+    return workgroup_partition_graph;
+  };
 
   auto host_keys =
     std::views::iota(0U, element_count) |
@@ -33,11 +41,19 @@ run_checks(vkpp::gpu::context& context) -> bool
   auto host_companions =
     std::views::iota(0U, element_count) | std::ranges::to<std::vector>();
 
-  auto keys_input        = context.upload<std::uint32_t>(host_keys);
-  auto companions_input  = context.upload<std::uint32_t>(host_companions);
-  auto keys_output       = context.allocate<std::uint32_t>(element_count);
-  auto companions_output = context.allocate<std::uint32_t>(element_count);
-  if (!keys_input || !companions_input || !keys_output || !companions_output)
+  auto keys_input           = context.upload<std::uint32_t>(host_keys);
+  auto companions_input     = context.upload<std::uint32_t>(host_companions);
+  auto keys_output          = context.allocate<std::uint32_t>(element_count);
+  auto companions_output    = context.allocate<std::uint32_t>(element_count);
+  auto wg_keys_output       = context.allocate<std::uint32_t>(element_count);
+  auto wg_companions_output = context.allocate<std::uint32_t>(element_count);
+  if (
+    !keys_input ||
+    !companions_input ||
+    !keys_output ||
+    !companions_output ||
+    !wg_keys_output ||
+    !wg_companions_output)
   {
     return false;
   }
@@ -67,12 +83,32 @@ run_checks(vkpp::gpu::context& context) -> bool
     *companions_output);
   if (!status) { return false; }
 
-  auto downloaded_keys       = context.download(*keys_output);
-  auto downloaded_companions = context.download(*companions_output);
-  if (!downloaded_keys || !downloaded_companions) { return false; }
+  const auto wg_status = vkpp::gpu::run(
+    context,
+    workgroup_source,
+    *workspace,
+    vkpp::gpu::zip(*keys_input, *companions_input),
+    *wg_keys_output,
+    *wg_companions_output);
+  if (!wg_status) { return false; }
+
+  auto downloaded_keys          = context.download(*keys_output);
+  auto downloaded_companions    = context.download(*companions_output);
+  auto downloaded_wg_keys       = context.download(*wg_keys_output);
+  auto downloaded_wg_companions = context.download(*wg_companions_output);
+  if (
+    !downloaded_keys ||
+    !downloaded_companions ||
+    !downloaded_wg_keys ||
+    !downloaded_wg_companions)
+  {
+    return false;
+  }
   if (
     downloaded_keys->size() != element_count ||
-    downloaded_companions->size() != element_count)
+    downloaded_companions->size() != element_count ||
+    downloaded_wg_keys->size() != element_count ||
+    downloaded_wg_companions->size() != element_count)
   {
     return false;
   }
@@ -94,7 +130,9 @@ run_checks(vkpp::gpu::context& context) -> bool
         });
     });
 
-  return exact;
+  return exact &&
+         std::ranges::equal(result_keys, *downloaded_wg_keys) &&
+         std::ranges::equal(result_companions, *downloaded_wg_companions);
 }
 
 } // namespace
