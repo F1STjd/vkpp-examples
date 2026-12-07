@@ -269,37 +269,64 @@ print_compute_capabilities(const vkpp::compute_capabilities& compute) -> void
     });
 }
 
+struct collective_path_row
+{
+  std::string_view    name {};
+  fiat::skeleton_kind skeleton {};
+  std::uint32_t       group_size {};
+  std::uint32_t       buckets {};
+};
+
 auto
 print_collective_paths(const vkpp::gpu::context& context) -> void
 {
-  const auto&         compute    = context.capabilities();
-  const std::uint32_t group_size = context.group_size();
+  const auto&             compute    = context.capabilities();
+  const std::uint32_t     group_size = context.group_size();
+  constexpr std::uint32_t partition_buckets {256U};
+  const std::array        rows {
+    collective_path_row {
+      .name       = "reduce",
+      .skeleton   = fiat::skeleton_kind::reduce,
+      .group_size = group_size,
+    },
+    collective_path_row {
+      .name       = "inclusive_scan",
+      .skeleton   = fiat::skeleton_kind::inclusive_scan,
+      .group_size = group_size,
+    },
+    collective_path_row {
+      .name       = "exclusive_scan",
+      .skeleton   = fiat::skeleton_kind::exclusive_scan,
+      .group_size = group_size,
+    },
+    collective_path_row {
+      .name       = "histogram",
+      .skeleton   = fiat::skeleton_kind::histogram,
+      .group_size = group_size,
+      .buckets    = partition_buckets,
+    },
+    collective_path_row {
+      .name       = "tile_histogram",
+      .skeleton   = fiat::skeleton_kind::tile_histogram,
+      .group_size = fiat::tile_group_size,
+      .buckets    = partition_buckets,
+    },
+    collective_path_row {
+      .name       = "stable_scatter",
+      .skeleton   = fiat::skeleton_kind::stable_scatter,
+      .group_size = fiat::tile_group_size,
+      .buckets    = partition_buckets,
+    },
+  };
   std::println("Collective Path Selection (group_size = {}):", group_size);
-  std::println(
-    "  reduce: {}",
-    collective_method_name(
-      vkpp::gpu::select_collective_method(
-        compute, group_size, fiat::skeleton_kind::reduce)));
-  std::println(
-    "  inclusive_scan: {}",
-    collective_method_name(
-      vkpp::gpu::select_collective_method(
-        compute, group_size, fiat::skeleton_kind::inclusive_scan)));
-  std::println(
-    "  exclusive_scan: {}",
-    collective_method_name(
-      vkpp::gpu::select_collective_method(
-        compute, group_size, fiat::skeleton_kind::exclusive_scan)));
-  std::println(
-    "  histogram: {}",
-    collective_method_name(
-      vkpp::gpu::select_collective_method(
-        compute, group_size, fiat::skeleton_kind::histogram)));
-  std::println(
-    "  tile_histogram: {}",
-    collective_method_name(
-      vkpp::gpu::select_collective_method(
-        compute, group_size, fiat::skeleton_kind::tile_histogram)));
+  std::ranges::for_each(rows, [ & ](const collective_path_row& row) -> void {
+    std::println(
+      " {}: {}",
+      row.name,
+      collective_method_name(
+        vkpp::gpu::select_collective_method(
+          compute, row.group_size, row.skeleton, row.buckets)));
+  });
 }
 
 } // namespace
