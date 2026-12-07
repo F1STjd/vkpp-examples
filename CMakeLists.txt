@@ -24,7 +24,7 @@ if(NOT DEFINED FETCHCONTENT_SOURCE_DIR_VKPP AND EXISTS "${CMAKE_CURRENT_SOURCE_D
 endif()
 FetchContent_Declare(vkpp
   GIT_REPOSITORY https://github.com/F1STjd/Vulkan-pp.git
-  GIT_TAG        eb28cb96100d7e9cbfeb1fac5fbaeb31ad866842
+  GIT_TAG        937b26af5564d4ebee5980d159cc67d6e64bfaa6
   FIND_PACKAGE_ARGS CONFIG)
   set(VKPP_WITH_GPU ON CACHE BOOL "Build vkpp::gpu for the transform example")
 FetchContent_MakeAvailable(vkpp)
