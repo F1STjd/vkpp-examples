@@ -83,6 +83,17 @@ collective_method_name(fiat::collective_method method) -> std::string_view
 }
 
 auto
+scan_method_name(fiat::scan_method method) -> std::string_view
+{
+  switch (method)
+  {
+  case fiat::scan_method::reduce_then_scan : return "reduce_then_scan";
+  case fiat::scan_method::chained_scan     : return "chained_scan";
+  }
+  return "unknown";
+}
+
+auto
 format_subgroup_operations(vk::SubgroupFeatureFlags flags) -> std::string
 {
   struct entry
@@ -292,12 +303,12 @@ print_collective_paths(const vkpp::gpu::context& context) -> void
     collective_path_row {
       .name       = "inclusive_scan",
       .skeleton   = fiat::skeleton_kind::inclusive_scan,
-      .group_size = group_size,
+      .group_size = fiat::tile_group_size,
     },
     collective_path_row {
       .name       = "exclusive_scan",
       .skeleton   = fiat::skeleton_kind::exclusive_scan,
-      .group_size = group_size,
+      .group_size = fiat::tile_group_size,
     },
     collective_path_row {
       .name       = "histogram",
@@ -329,6 +340,27 @@ print_collective_paths(const vkpp::gpu::context& context) -> void
   });
 }
 
+auto
+print_scan_method(const vkpp::gpu::context& context) -> void
+{
+  const auto& selected = context.device().selected_capabilities();
+  std::println("Scan Method Selection:");
+  std::println(
+    "  scan_method: {}",
+    scan_method_name(vkpp::gpu::select_scan_method(selected)));
+  std::println(
+    "  chained_scan_spin_limit: {}", selected.chained_scan_spin_limit);
+  std::println(
+    "  chained_scan_minimum_items: {}", fiat::chained_scan_minimum_items);
+  const std::array items_rows {8U, 16U, 32U};
+  std::ranges::for_each(items_rows, [ & ](std::uint32_t items) -> void {
+    std::println(
+      "  scan_method (items {}): {}",
+      items,
+      scan_method_name(vkpp::gpu::select_scan_method(selected, items)));
+  });
+}
+
 } // namespace
 
 auto
@@ -348,4 +380,5 @@ main() -> int
   print_selected_capabilities(context->device().selected_capabilities());
   print_compute_capabilities(context->capabilities());
   print_collective_paths(*context);
+  print_scan_method(*context);
 }
