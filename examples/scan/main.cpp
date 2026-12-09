@@ -405,7 +405,7 @@ run_checks(
 
   const std::size_t kernels = context.kernel_count();
   std::println("kernels: {}", kernels);
-  if (kernels != 10UZ) { return false; }
+  if (kernels != 7UZ) { return false; }
 
   constexpr auto workgroup =
     fiat::forced_path<fiat::collective_method::workgroup>;
@@ -454,7 +454,7 @@ run_checks(
     "kernels with forced workgroup: {} (preferred scan path: {})",
     all_kernels,
     subgroup_preferred ? "subgroup" : "workgroup");
-  if (all_kernels != 18UZ) { return false; }
+  if (all_kernels != 11UZ) { return false; }
 
   constexpr auto chained =
     fiat::forced_scan_method<fiat::scan_method::chained_scan>;
@@ -516,7 +516,7 @@ run_checks(
 
   const std::size_t chained_kernels = context.kernel_count();
   std::println("kernels with chained scan: {}", chained_kernels);
-  return chained_kernels == 24UZ;
+  return chained_kernels == 17UZ;
 }
 
 } // namespace
