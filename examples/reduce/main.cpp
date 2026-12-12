@@ -124,6 +124,42 @@ run_checks(vkpp::gpu::context& context) -> bool
     *workgroup_large == *large_sum;
   std::println("forced workgroup path agrees: {}", paths_agree);
 
+  auto wide_uints =
+    context.upload<std::uint64_t>(iota_values<std::uint64_t>(uint_count));
+  auto doubles = context.upload<double>(
+    std::views::repeat(0.5, float_count) | std::ranges::to<std::vector>());
+  if (!wide_uints || !doubles) { return false; }
+
+  auto wide_uint_sum =
+    *wide_uints |
+    fiat::reduce(fiat::plus {}, std::uint64_t {0}) |
+    vkpp::gpu::execute(context);
+  if (!wide_uint_sum) { return false; }
+
+  constexpr std::uint64_t expected_wide_uint {2'147'450'880ULL};
+  std::println("uint64 sum 1..65535: {}", *wide_uint_sum);
+
+  auto double_sum =
+    *doubles | fiat::reduce(fiat::plus {}, 0.0) | vkpp::gpu::execute(context);
+  constexpr double expected_double {2'048.0};
+  bool             double_exact {true};
+  if (double_sum)
+  {
+    std::println("double sum 0.5 * 4096: {}", *double_sum);
+    double_exact = *double_sum == expected_double;
+  }
+  else if (
+    double_sum.error().domain == vkpp::error_domain::application &&
+    double_sum.error().code ==
+      std::to_underlying(vkpp::app_error_code::feature_not_supported))
+  {
+    std::println("double sum skipped: device has no shaderFloat64");
+  }
+  else
+  {
+    return false;
+  }
+
   return *uint_sum == expected_uint &&
          *float_sum == expected_float &&
          *square_sum == expected_squares &&
@@ -131,7 +167,9 @@ run_checks(vkpp::gpu::context& context) -> bool
          second == expected_uint &&
          rejected &&
          large_sum == large_count &&
-         paths_agree;
+         paths_agree &&
+         *wide_uint_sum == expected_wide_uint &&
+         double_exact;
 }
 
 } // namespace
