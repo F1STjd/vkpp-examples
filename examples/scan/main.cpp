@@ -18,8 +18,10 @@ report(
   const std::vector<Element>& actual,
   const std::vector<Element>& expected)
 {
-  const auto bits = [](Element value) -> std::uint32_t {
-    return std::bit_cast<std::uint32_t>(value);
+  using bit_representation =
+    std::conditional_t<sizeof(Element) == 8UZ, std::uint64_t, std::uint32_t>;
+  const auto bits = [](Element value) -> bit_representation {
+    return std::bit_cast<bit_representation>(value);
   };
   const bool exact = std::ranges::equal(actual, expected, {}, bits, bits);
   std::println(
@@ -516,7 +518,17 @@ run_checks(
 
   const std::size_t chained_kernels = context.kernel_count();
   std::println("kernels with chained scan: {}", chained_kernels);
-  return chained_kernels == 17UZ;
+  if (chained_kernels != 17UZ) { return false; }
+
+  const auto wide_uints =
+    std::views::iota(std::uint64_t {1}, std::uint64_t {small_count} + 1U) |
+    std::ranges::to<std::vector>();
+  return check_scan(
+    context,
+    wide_uints,
+    fiat::inclusive_scan(fiat::plus {}, std::uint64_t {0}),
+    inclusive_sums(wide_uints),
+    "inclusive_uint64");
 }
 
 } // namespace
