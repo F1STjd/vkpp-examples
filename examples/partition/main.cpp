@@ -25,6 +25,10 @@ constexpr auto chained_partition_graph = fiat::stable_bucket_partition<
   fiat::forced_scan_method_t<fiat::scan_method::chained_scan>
 >(element_count, fiat::digit<8U> {}, 0U);
 
+constexpr auto wide_partition_graph =
+  fiat::stable_bucket_partition<std::uint64_t, bucket_count, 1U>(
+    element_count, fiat::digit<8U> {}, 0U);
+
 static_assert(partition_graph.analysis.requirements.table_bytes == 66'560UZ);
 static_assert(partition_graph.analysis.requirements.scratch_bytes == 4'104UZ);
 static_assert(partition_graph.analysis.requirements.ping_pong_bytes == 0UZ);
@@ -51,6 +55,7 @@ run_checks(vkpp::gpu::context& context) -> bool
     return workgroup_partition_graph;
   };
   const auto chained_source = [] -> auto { return chained_partition_graph; };
+  const auto wide_source    = [] -> auto { return wide_partition_graph; };
 
   auto host_keys =
     std::views::iota(0U, element_count) |
@@ -176,6 +181,51 @@ run_checks(vkpp::gpu::context& context) -> bool
   const auto& result_keys       = *downloaded_keys;
   const auto& result_companions = *downloaded_companions;
 
+  const bool wide_exact = [ & ] -> bool {
+    auto wide_host_keys =
+      std::views::iota(std::uint64_t {0}, std::uint64_t {element_count}) |
+      std::views::transform([](std::uint64_t index) -> std::uint64_t {
+        return (index << 32U) | (index % bucket_count);
+      }) |
+      std::ranges::to<std::vector>();
+    auto wide_keys_input  = context.upload<std::uint64_t>(wide_host_keys);
+    auto wide_keys_output = context.allocate<std::uint64_t>(element_count);
+    auto wide_companions_output =
+      context.allocate<std::uint32_t>(element_count);
+    if (!wide_keys_input || !wide_keys_output || !wide_companions_output)
+    {
+      return false;
+    }
+    const auto wide_sizes = vkpp::gpu::workspace_requirements(
+      context,
+      wide_source,
+      *wide_keys_input,
+      *companions_input,
+      *wide_keys_output,
+      *wide_companions_output);
+    auto wide_workspace = context.allocate_workspace(wide_sizes);
+    if (!wide_workspace) { return false; }
+    const auto wide_status = vkpp::gpu::run(
+      context,
+      wide_source,
+      *wide_workspace,
+      vkpp::gpu::zip(*wide_keys_input, *companions_input),
+      *wide_keys_output,
+      *wide_companions_output);
+    if (!wide_status) { return false; }
+    auto downloaded_wide_keys       = context.download(*wide_keys_output);
+    auto downloaded_wide_companions = context.download(*wide_companions_output);
+    if (!downloaded_wide_keys || !downloaded_wide_companions) { return false; }
+    return std::ranges::equal(
+             *downloaded_wide_keys,
+             result_keys,
+             {},
+             [](std::uint64_t key) -> std::uint64_t {
+               return key & 0xFF'FF'FF'FFULL;
+             }) &&
+           std::ranges::equal(*downloaded_wide_companions, result_companions);
+  }();
+
   const bool exact = std::ranges::all_of(
     std::views::indices(bucket_count), [ & ](std::uint32_t bucket) -> bool {
       const std::uint32_t bucket_size {1'024U + (bucket < 17U ? 1U : 0U)};
@@ -191,6 +241,7 @@ run_checks(vkpp::gpu::context& context) -> bool
     });
 
   return exact &&
+         wide_exact &&
          std::ranges::equal(result_keys, *downloaded_workgroup_keys) &&
          std::ranges::equal(
            result_companions, *downloaded_workgroup_companions) &&
