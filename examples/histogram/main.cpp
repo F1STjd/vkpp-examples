@@ -137,6 +137,24 @@ run_checks(vkpp::gpu::context& context) -> bool
   std::println("mod_global[0]: {}", (*mod_global_counts)[ 0 ]);
   std::println("single[42]: {}", (*single_counts)[ 42 ]);
 
+  auto wide_digit_host =
+    std::views::iota(std::uint64_t {0}, std::uint64_t {digit_count}) |
+    std::views::transform([](std::uint64_t index) -> std::uint64_t {
+      return (index << 32U) | index;
+    }) |
+    std::ranges::to<std::vector>();
+  auto gpu_wide_digit = context.upload<std::uint64_t>(wide_digit_host);
+  if (!gpu_wide_digit) { return false; }
+
+  auto wide_digit0_out =
+    *gpu_wide_digit |
+    fiat::histogram<256>(fiat::digit<8> {}, 0U) |
+    vkpp::gpu::execute(context);
+  if (!wide_digit0_out) { return false; }
+  auto wide_digit0_counts = context.download(*wide_digit0_out);
+  if (!wide_digit0_counts) { return false; }
+  std::println("wide_digit0[0]: {}", (*wide_digit0_counts)[ 0 ]);
+
   return matches(context, *mod_out, expected_mod) &&
          matches(context, *digit0_out, expected_digit0) &&
          matches(context, *digit8_out, expected_digit8) &&
@@ -146,7 +164,8 @@ run_checks(vkpp::gpu::context& context) -> bool
          matches(context, *wg_digit0_out, expected_digit0) &&
          matches(context, *wg_digit8_out, expected_digit8) &&
          matches(context, *wg_mod_global_out, expected_mod) &&
-         matches(context, *wg_single_out, expected_single);
+         matches(context, *wg_single_out, expected_single) &&
+         matches(context, *wide_digit0_out, expected_digit0);
 }
 
 } // namespace
