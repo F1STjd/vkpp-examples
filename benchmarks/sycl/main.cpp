@@ -266,7 +266,7 @@ auto run_w1_copy(
     std::uint64_t {0},
     [](sycl::queue&) -> void {},
     [ & ](sycl::queue& active_queue) -> double {
-      const sycl::event kernel_event = vkpp::benchmarks::sycl_kernels::submit_transform_copy(
+      sycl::event kernel_event = vkpp::benchmarks::sycl_kernels::submit_transform_copy(
         active_queue, source.data(), destination.data(), count);
       kernel_event.wait_and_throw();
       return elapsed_event_nanoseconds({kernel_event});
@@ -343,7 +343,7 @@ auto run_w1_mul(
     std::uint64_t {0},
     [](sycl::queue&) -> void {},
     [ & ](sycl::queue& active_queue) -> double {
-      const sycl::event kernel_event =
+      sycl::event kernel_event =
         vkpp::benchmarks::sycl_kernels::submit_transform_multiply(
           active_queue, source.data(), destination.data(), scalar, count);
       kernel_event.wait_and_throw();
@@ -417,7 +417,7 @@ auto run_w2_reduce_sum(
     scratch_buffer.byte_size(),
     [](sycl::queue&) -> void {},
     [ & ](sycl::queue& active_queue) -> double {
-      const sycl::event kernel_event = vkpp::benchmarks::sycl_kernels::submit_reduce_sum(
+      sycl::event kernel_event = vkpp::benchmarks::sycl_kernels::submit_reduce_sum(
         active_queue, source.data(), result_scalar.data(), scratch, count);
       kernel_event.wait_and_throw();
       return elapsed_event_nanoseconds({kernel_event});
@@ -505,7 +505,7 @@ auto run_w3_scan_sum(
       const sycl::event upsweep_event =
         vkpp::benchmarks::sycl_kernels::submit_scan_upsweep<Exclusive>(
           active_queue, source.data(), scratch, count);
-      const sycl::event downsweep_event =
+      sycl::event downsweep_event =
         vkpp::benchmarks::sycl_kernels::submit_scan_downsweep<Exclusive>(
           active_queue, source.data(), destination.data(), scratch, count);
       downsweep_event.wait_and_throw();
@@ -588,7 +588,7 @@ auto run_w4_histogram_variant(
       histogram_output.fill_zero(active_queue);
     },
     [ & ](sycl::queue& active_queue) -> double {
-      const sycl::event kernel_event =
+      sycl::event kernel_event =
         vkpp::benchmarks::sycl_kernels::submit_histogram_privatized<Buckets>(
           active_queue, source.data(), histogram_output.data(), count);
       kernel_event.wait_and_throw();
@@ -701,7 +701,7 @@ auto run_w5_select(
       const sycl::event downsweep_event =
         vkpp::benchmarks::sycl_kernels::submit_scan_downsweep<true>(
           active_queue, flags.data(), indices.data(), scratch, count);
-      const sycl::event scatter_event =
+      sycl::event scatter_event =
         vkpp::benchmarks::sycl_kernels::submit_scatter_compact(
           active_queue,
           source.data(),
@@ -824,7 +824,7 @@ auto run_w8_normalise(
     [ & ](sycl::queue& active_queue) -> double {
       const sycl::event reduce_event = vkpp::benchmarks::sycl_kernels::submit_reduce_sum(
         active_queue, source.data(), total_scalar.data(), scratch, count);
-      const sycl::event normalise_event =
+      sycl::event normalise_event =
         vkpp::benchmarks::sycl_kernels::submit_transform_normalise(
           active_queue, source.data(), destination.data(), total_scalar.data(), count);
       normalise_event.wait_and_throw();
