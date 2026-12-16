@@ -94,6 +94,17 @@ scan_method_name(fiat::scan_method method) -> std::string_view
 }
 
 auto
+compact_method_name(fiat::compact_method method) -> std::string_view
+{
+  switch (method)
+  {
+  case fiat::compact_method::fallback_chain    : return "fallback_chain";
+  case fiat::compact_method::fused_single_pass : return "fused_single_pass";
+  }
+  return "unknown";
+}
+
+auto
 format_subgroup_operations(vk::SubgroupFeatureFlags flags) -> std::string
 {
   struct entry
@@ -331,6 +342,11 @@ print_collective_paths(const vkpp::gpu::context& context) -> void
       .group_size = fiat::tile_group_size,
       .buckets    = partition_buckets,
     },
+    collective_path_row {
+      .name       = "compact",
+      .skeleton   = fiat::skeleton_kind::compact,
+      .group_size = fiat::tile_group_size,
+    },
   };
   std::println("Collective Path Selection (group_size = {}):", group_size);
   std::ranges::for_each(rows, [ & ](const collective_path_row& row) -> void {
@@ -351,6 +367,9 @@ print_scan_method(const vkpp::gpu::context& context) -> void
   std::println(
     "  scan_method: {}",
     scan_method_name(vkpp::gpu::select_scan_method(selected)));
+  std::println(
+    "  compact_method: {}",
+    compact_method_name(vkpp::gpu::select_compact_method(selected)));
   std::println(
     "  chained_scan_spin_limit: {}", selected.chained_scan_spin_limit);
   std::println(
