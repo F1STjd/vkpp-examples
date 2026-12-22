@@ -15,6 +15,7 @@ namespace
 constexpr std::string_view technique_name {"vkpp"};
 constexpr std::string_view level_name {"library"};
 constexpr std::string_view default_configuration {"default"};
+constexpr float            triad_scalar {3.0F};
 
 struct queried_device_identity
 {
@@ -544,6 +545,122 @@ run_w1_mul(
     default_configuration,
     *timing,
     8.0 * static_cast<double>(count),
+    copy_ceiling_gigabytes_per_second,
+    options.specification_bandwidth_gigabytes_per_second);
+  return {};
+}
+
+[[nodiscard]]
+constexpr
+auto
+float_bits(float value) noexcept -> std::uint32_t
+{ return std::bit_cast<std::uint32_t>(value); }
+
+template<class Callable, class Reference, class... Arguments>
+auto
+run_elementwise_zip_transform(
+  vkpp::gpu::context&                           context,
+  const vkpp::benchmarks::command_line_options& options,
+  std::uint32_t                                 count,
+  std::string_view                              workload,
+  std::optional<double> copy_ceiling_gigabytes_per_second,
+  std::vector<vkpp::benchmarks::benchmark_row>& rows,
+  bool&                                         all_valid,
+  Callable                                      callable,
+  Reference                                     reference,
+  Arguments... arguments) -> std::expected<void, vkpp::error_t>
+{
+  constexpr std::string_view element_type {"float32"};
+  if (!should_run_workload(options, workload)) { return {}; }
+
+  const auto first_host = vkpp::benchmarks::generate_small_integer_floats(
+    count, vkpp::benchmarks::default_seed, 2U);
+  const auto second_host = vkpp::benchmarks::generate_small_integer_floats(
+    count, vkpp::benchmarks::default_seed, 3U);
+  auto first       = context.upload<float>(first_host);
+  auto second      = context.upload<float>(second_host);
+  auto destination = context.allocate<float>(count);
+  if (!first || !second || !destination)
+  {
+    return std::unexpected {
+      !first ? first.error()
+      : !second
+        ? second.error()
+        : destination.error(),
+    };
+  }
+
+  const auto computation =
+    vkpp::gpu::zip_transform(callable, *first, *second, arguments...);
+  const auto workspace_bytes =
+    requirement_bytes(vkpp::gpu::workspace_requirements(context, computation));
+
+  if (options.validate)
+  {
+    const auto status = vkpp::gpu::run(context, computation, *destination);
+    if (!status) { return std::unexpected {status.error()}; }
+    const auto downloaded = context.download(*destination);
+    if (!downloaded) { return std::unexpected {downloaded.error()}; }
+    const bool valid = std::ranges::equal(
+      *downloaded,
+      std::views::zip_transform(reference, first_host, second_host),
+      {},
+      float_bits,
+      float_bits);
+    report_validation_point(
+      workload, element_type, count, default_configuration, valid);
+    all_valid = all_valid && valid;
+    return {};
+  }
+
+  const auto timing = measure_point(
+    options,
+    workspace_bytes,
+    [ & ]
+    -> std::expected<std::chrono::duration<double, std::nano>, vkpp::error_t> {
+      return vkpp::gpu::timed(context, computation, *destination);
+    },
+    [ & ] -> std::expected<void, vkpp::error_t> {
+      return vkpp::gpu::run(context, computation, *destination);
+    },
+    [ & ] -> std::expected<double, vkpp::error_t> {
+      auto cold_context = vkpp::gpu::context::create({
+        .name              = "benchmark_vkpp_cold",
+        .enable_validation = false,
+      });
+      if (!cold_context) { return std::unexpected {cold_context.error()}; }
+      auto cold_first       = cold_context->upload<float>(first_host);
+      auto cold_second      = cold_context->upload<float>(second_host);
+      auto cold_destination = cold_context->allocate<float>(count);
+      if (!cold_first || !cold_second || !cold_destination)
+      {
+        return std::unexpected {
+          !cold_first ? cold_first.error()
+          : !cold_second
+            ? cold_second.error()
+            : cold_destination.error(),
+        };
+      }
+      const auto cold_computation = vkpp::gpu::zip_transform(
+        callable, *cold_first, *cold_second, arguments...);
+      const auto start_time = std::chrono::steady_clock::now();
+      const auto status =
+        vkpp::gpu::run(*cold_context, cold_computation, *cold_destination);
+      const auto stop_time = std::chrono::steady_clock::now();
+      if (!status) { return std::unexpected {status.error()}; }
+      return std::chrono::duration<double, std::nano> {stop_time - start_time}
+        .count();
+    });
+  if (!timing) { return std::unexpected {timing.error()}; }
+
+  append_timing_row(
+    rows,
+    workload,
+    element_type,
+    count,
+    default_configuration,
+    *timing,
+    12.0 * static_cast<double>(count),
     copy_ceiling_gigabytes_per_second,
     options.specification_bandwidth_gigabytes_per_second);
   return {};
@@ -1172,6 +1289,31 @@ main(int argument_count, char** arguments) -> int
         copy_ceiling_gigabytes_per_second,
         rows,
         all_valid) ||
+      !run_elementwise_zip_transform(
+        *context,
+        options,
+        count,
+        "elementwise_add",
+        copy_ceiling_gigabytes_per_second,
+        rows,
+        all_valid,
+        [](auto& first, auto& second) -> auto { return first + second; },
+        [](float first, float second) -> float { return first + second; }) ||
+      !run_elementwise_zip_transform(
+        *context,
+        options,
+        count,
+        "elementwise_triad",
+        copy_ceiling_gigabytes_per_second,
+        rows,
+        all_valid,
+        [](auto& base, auto& scaled, auto factor) -> auto {
+          return base + factor * scaled;
+        },
+        [](float base, float scaled) -> float {
+          return base + triad_scalar * scaled;
+        },
+        triad_scalar) ||
       !run_w2_reduce_sum(
         *context,
         options,
