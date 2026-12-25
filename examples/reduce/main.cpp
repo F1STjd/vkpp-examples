@@ -12,8 +12,10 @@ template<class Element>
 auto
 iota_values(std::uint32_t count) -> std::vector<Element>
 {
-  return std::views::iota(
-           Element {1}, static_cast<Element>(count) + Element {1}) |
+  return std::views::iota(std::uint32_t {1}, count + std::uint32_t {1}) |
+         std::views::transform(
+           [](std::uint32_t value) -> Element
+           { return static_cast<Element>(value); }) |
          std::ranges::to<std::vector>();
 }
 
@@ -160,6 +162,81 @@ run_checks(vkpp::gpu::context& context) -> bool
     return false;
   }
 
+  auto dot_left  = context.upload<float>(iota_values<float>(float_count));
+  auto dot_short = context.upload<float>(iota_values<float>(square_count));
+  auto wide_ints =
+    context.upload<std::int64_t>(iota_values<std::int64_t>(uint_count));
+  if (!dot_left || !dot_short || !wide_ints) { return false; }
+
+  const auto dot_float =
+    vkpp::gpu::zip_transform(fiat::multiplies {}, *dot_left, *floats) |
+    fiat::reduce(fiat::plus {}, 0.0F) |
+    vkpp::gpu::execute(context);
+  const auto dot_workgroup =
+    vkpp::gpu::zip_transform(fiat::multiplies {}, *dot_left, *floats) |
+    fiat::reduce(fiat::plus {}, 0.0F) |
+    workgroup |
+    vkpp::gpu::execute(context);
+  const auto dot_epilogue =
+    vkpp::gpu::zip_transform(fiat::multiplies {}, *dot_left, *floats) |
+    fiat::reduce(fiat::plus {}, 0.0F) |
+    fiat::transform(fiat::plus {}, 2.0F) |
+    vkpp::gpu::execute(context);
+  const auto dot_uint64 =
+    vkpp::gpu::zip_transform(fiat::multiplies {}, *wide_uints, *wide_uints) |
+    fiat::reduce(fiat::plus {}, std::uint64_t {0}) |
+    vkpp::gpu::execute(context);
+  const auto dot_int64 =
+    vkpp::gpu::zip_transform(fiat::multiplies {}, *wide_ints, *wide_ints) |
+    fiat::reduce(fiat::plus {}, std::int64_t {0}) |
+    vkpp::gpu::execute(context);
+  const auto dot_mismatch =
+    vkpp::gpu::zip_transform(fiat::multiplies {}, *dot_left, *dot_short) |
+    fiat::reduce(fiat::plus {}, 0.0F) |
+    vkpp::gpu::execute(context);
+  const auto dot_double =
+    vkpp::gpu::zip_transform(fiat::multiplies {}, *doubles, *doubles) |
+    fiat::reduce(fiat::plus {}, 0.0) |
+    vkpp::gpu::execute(context);
+  if (!dot_float || !dot_workgroup || !dot_epilogue || !dot_uint64 || !dot_int64)
+  {
+    return false;
+  }
+
+  constexpr float         expected_dot {4'195'328.0F};
+  constexpr std::uint64_t expected_wide_dot {93'822'844'764'160U};
+  constexpr double        expected_double_dot {1'024.0};
+
+  const bool dot_rejected =
+    !dot_mismatch &&
+    dot_mismatch.error().domain == vkpp::error_domain::application &&
+    dot_mismatch.error().code ==
+      std::to_underlying(vkpp::app_error_code::invalid_data_size);
+  bool dot_double_exact {true};
+  if (dot_double) { dot_double_exact = *dot_double == expected_double_dot; }
+  else if (
+    dot_double.error().domain == vkpp::error_domain::application &&
+    dot_double.error().code ==
+      std::to_underlying(vkpp::app_error_code::feature_not_supported))
+  {
+    std::println("double dot skipped: device has no shaderFloat64");
+  }
+  else
+  {
+    return false;
+  }
+  const bool dot_exact =
+    *dot_float == expected_dot &&
+    *dot_workgroup == expected_dot &&
+    *dot_epilogue == expected_dot + 2.0F &&
+    *dot_uint64 == expected_wide_dot &&
+    std::cmp_equal(*dot_int64, expected_wide_dot) &&
+    dot_rejected &&
+    dot_double_exact;
+  std::println("float dot: {}, with epilogue: {}", *dot_float, *dot_epilogue);
+  std::println("uint64 dot: {}, int64 dot: {}", *dot_uint64, *dot_int64);
+  std::println("mismatched dot rejected: {}", dot_rejected);
+
   return *uint_sum == expected_uint &&
          *float_sum == expected_float &&
          *square_sum == expected_squares &&
@@ -169,7 +246,8 @@ run_checks(vkpp::gpu::context& context) -> bool
          large_sum == large_count &&
          paths_agree &&
          *wide_uint_sum == expected_wide_uint &&
-         double_exact;
+         double_exact &&
+         dot_exact;
 }
 
 } // namespace
