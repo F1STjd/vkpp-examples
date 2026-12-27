@@ -10,21 +10,25 @@ namespace
 constexpr std::uint32_t bucket_count {256U};
 constexpr std::uint32_t element_count {256U * 1'024U + 17U};
 
+constexpr auto by_low_digit =
+  vkpp::gpu::stable_bucket_partition<fiat::digit<8U>, 0U>();
 constexpr auto by_low_byte =
-  vkpp::gpu::stable_bucket_partition<bucket_count, fiat::digit<8U>, 0U>;
+  vkpp::gpu::stable_bucket_partition<bucket_count, fiat::digit<8U>, 0U>();
 constexpr auto by_low_byte_workgroup = vkpp::gpu::stable_bucket_partition<
   bucket_count,
   fiat::digit<8U>,
   0U,
   fiat::forced_path<fiat::collective_method::workgroup>
->;
+>();
 constexpr auto by_low_byte_chained = vkpp::gpu::stable_bucket_partition<
   bucket_count,
   fiat::digit<8U>,
   0U,
   fiat::device_chosen,
   fiat::forced_scan_method<fiat::scan_method::chained_scan>
->;
+>();
+
+static_assert(std::same_as<decltype(by_low_digit), decltype(by_low_byte)>);
 
 auto
 run_checks(vkpp::gpu::context& context) -> bool
@@ -38,14 +42,18 @@ run_checks(vkpp::gpu::context& context) -> bool
   auto host_companions =
     std::views::iota(0U, element_count) | std::ranges::to<std::vector>();
 
-  auto keys       = context.upload<std::uint32_t>(host_keys);
-  auto companions = context.upload<std::uint32_t>(host_companions);
+  auto keys       = context.upload(host_keys);
+  auto companions = context.upload(host_companions);
   if (!keys || !companions) { return false; }
 
   auto result           = by_low_byte(context, *keys, *companions);
   auto workgroup_result = by_low_byte_workgroup(context, *keys, *companions);
   auto chained_result   = by_low_byte_chained(context, *keys, *companions);
-  if (!result || !workgroup_result || !chained_result) { return false; }
+  auto digit_result     = by_low_digit(context, *keys, *companions);
+  if (!result || !workgroup_result || !chained_result || !digit_result)
+  {
+    return false;
+  }
 
   auto downloaded_keys           = context.download(result->keys);
   auto downloaded_companions     = context.download(result->companions);
@@ -55,13 +63,17 @@ run_checks(vkpp::gpu::context& context) -> bool
   auto downloaded_chained_keys = context.download(chained_result->keys);
   auto downloaded_chained_companions =
     context.download(chained_result->companions);
+  auto downloaded_digit_keys       = context.download(digit_result->keys);
+  auto downloaded_digit_companions = context.download(digit_result->companions);
   if (
     !downloaded_keys ||
     !downloaded_companions ||
     !downloaded_workgroup_keys ||
     !downloaded_workgroup_companions ||
     !downloaded_chained_keys ||
-    !downloaded_chained_companions)
+    !downloaded_chained_companions ||
+    !downloaded_digit_keys ||
+    !downloaded_digit_companions)
   {
     return false;
   }
@@ -86,7 +98,7 @@ run_checks(vkpp::gpu::context& context) -> bool
         return (index << 32U) | (index % bucket_count);
       }) |
       std::ranges::to<std::vector>();
-    auto wide_keys = context.upload<std::uint64_t>(wide_host_keys);
+    auto wide_keys = context.upload(wide_host_keys);
     if (!wide_keys) { return false; }
 
     auto wide = by_low_byte(context, *wide_keys, *companions);
@@ -126,7 +138,9 @@ run_checks(vkpp::gpu::context& context) -> bool
          std::ranges::equal(
            result_companions, *downloaded_workgroup_companions) &&
          std::ranges::equal(result_keys, *downloaded_chained_keys) &&
-         std::ranges::equal(result_companions, *downloaded_chained_companions);
+         std::ranges::equal(result_companions, *downloaded_chained_companions) &&
+         std::ranges::equal(result_keys, *downloaded_digit_keys) &&
+         std::ranges::equal(result_companions, *downloaded_digit_companions);
 }
 
 } // namespace

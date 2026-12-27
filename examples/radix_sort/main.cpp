@@ -22,30 +22,43 @@ sorts(vkpp::gpu::context& context, Key multiplier) -> bool
   const auto host_companions =
     std::views::iota(0U, element_count) | std::ranges::to<std::vector>();
 
-  auto keys       = context.upload<Key>(host_keys);
-  auto companions = context.upload<std::uint32_t>(host_companions);
+  auto keys       = context.upload(host_keys);
+  auto companions = context.upload(host_companions);
   if (!keys || !companions) { return false; }
 
-  auto sorted    = vkpp::gpu::radix_sort<>(context, *keys, *companions);
-  auto keys_only = vkpp::gpu::radix_sort<>(context, *keys);
-  auto workgroup = vkpp::gpu::radix_sort<
-    fiat::forced_path<fiat::collective_method::workgroup>
-  >(context, *keys, *companions);
-  auto chained = vkpp::gpu::radix_sort<
-    fiat::device_chosen,
-    fiat::forced_scan_method<fiat::scan_method::chained_scan>
-  >(context, *keys, *companions);
-  if (!sorted || !keys_only || !workgroup || !chained) { return false; }
+  auto sorted    = vkpp::gpu::radix_sort(context, *keys, *companions);
+  auto keys_only = vkpp::gpu::radix_sort(context, *keys);
+  auto workgroup =
+    vkpp::gpu::radix_sort(context, *keys, *companions, fiat::workgroup);
+  auto chained =
+    vkpp::gpu::radix_sort(context, *keys, *companions, fiat::chained_scan);
+  auto nine_bit =
+    vkpp::gpu::radix_sort(context, *keys, *companions, fiat::digit<9U> {});
+  auto nine_bit_keys_only =
+    vkpp::gpu::radix_sort(context, *keys, fiat::digit<9U> {});
+  if (
+    !sorted ||
+    !keys_only ||
+    !workgroup ||
+    !chained ||
+    !nine_bit ||
+    !nine_bit_keys_only)
+  {
+    return false;
+  }
 
-  auto sorted_keys          = context.download(sorted->keys);
-  auto sorted_companions    = context.download(sorted->companions);
-  auto keys_only_keys       = context.download(*keys_only);
-  auto workgroup_keys       = context.download(workgroup->keys);
-  auto workgroup_companions = context.download(workgroup->companions);
-  auto chained_keys         = context.download(chained->keys);
-  auto chained_companions   = context.download(chained->companions);
-  auto input_keys           = context.download(*keys);
-  auto input_companions     = context.download(*companions);
+  auto sorted_keys             = context.download(sorted->keys);
+  auto sorted_companions       = context.download(sorted->companions);
+  auto keys_only_keys          = context.download(*keys_only);
+  auto workgroup_keys          = context.download(workgroup->keys);
+  auto workgroup_companions    = context.download(workgroup->companions);
+  auto chained_keys            = context.download(chained->keys);
+  auto chained_companions      = context.download(chained->companions);
+  auto nine_bit_keys           = context.download(nine_bit->keys);
+  auto nine_bit_companions     = context.download(nine_bit->companions);
+  auto nine_bit_keys_only_keys = context.download(*nine_bit_keys_only);
+  auto input_keys              = context.download(*keys);
+  auto input_companions        = context.download(*companions);
   if (
     !sorted_keys ||
     !sorted_companions ||
@@ -54,6 +67,9 @@ sorts(vkpp::gpu::context& context, Key multiplier) -> bool
     !workgroup_companions ||
     !chained_keys ||
     !chained_companions ||
+    !nine_bit_keys ||
+    !nine_bit_companions ||
+    !nine_bit_keys_only_keys ||
     !input_keys ||
     !input_companions)
   {
@@ -80,7 +96,10 @@ sorts(vkpp::gpu::context& context, Key multiplier) -> bool
          std::ranges::equal(*sorted_keys, *workgroup_keys) &&
          std::ranges::equal(*sorted_companions, *workgroup_companions) &&
          std::ranges::equal(*sorted_keys, *chained_keys) &&
-         std::ranges::equal(*sorted_companions, *chained_companions);
+         std::ranges::equal(*sorted_companions, *chained_companions) &&
+         std::ranges::equal(*sorted_keys, *nine_bit_keys) &&
+         std::ranges::equal(*sorted_companions, *nine_bit_companions) &&
+         std::ranges::equal(*sorted_keys, *nine_bit_keys_only_keys);
 }
 
 } // namespace
