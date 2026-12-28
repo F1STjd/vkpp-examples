@@ -157,13 +157,30 @@ public:
       queue_create_info.queueCount       = 1U;
       queue_create_info.pQueuePriorities = &queue_priority;
 
+      const auto available_features = context.physical_device_.getFeatures2<
+        vk::PhysicalDeviceFeatures2,
+        vk::PhysicalDeviceVulkan12Features
+      >();
+      const auto& available_vulkan_12_features =
+        available_features.get<vk::PhysicalDeviceVulkan12Features>();
+      if (
+        available_vulkan_12_features.vulkanMemoryModel != vk::True ||
+        available_vulkan_12_features.vulkanMemoryModelDeviceScope != vk::True)
+      {
+        return std::unexpected {
+          benchmark_error {"The physical device does not support the Vulkan memory model"},
+        };
+      }
+
       vk::PhysicalDeviceVulkan13Features vulkan_13_features {};
       vulkan_13_features.maintenance4 = vk::True;
-      
+      vk::PhysicalDeviceVulkan12Features vulkan_12_features{};
+      vulkan_12_features.vulkanMemoryModel = vk::True;
+      vulkan_12_features.vulkanMemoryModelDeviceScope = vk::True;
+      vulkan_13_features.pNext = &vulkan_12_features;
+
       vk::DeviceCreateInfo device_create_info {};
       device_create_info.pNext                = &vulkan_13_features;
-      device_create_info.queueCreateInfoCount = 1U;
-      device_create_info.pQueueCreateInfos    = &queue_create_info;
       device_create_info.queueCreateInfoCount = 1U;
       device_create_info.pQueueCreateInfos    = &queue_create_info;
 
@@ -1001,6 +1018,29 @@ auto
 compute_elementwise_groups(std::uint32_t count) -> std::uint32_t
 { return (count + default_workgroup_size - 1U) / default_workgroup_size; }
 
+template<class Push>
+auto
+dispatch_elementwise_chunks(
+  const vulkan_context&          context,
+  const vk::raii::CommandBuffer& command_buffer,
+  const vk::PipelineLayout&      pipeline_layout,
+  std::uint32_t                  count,
+  Push                           constants) -> void
+{
+  const std::uint32_t limit =
+    context.physical_device().getProperties().limits.maxComputeWorkGroupCount[ 0 ];
+  const auto stride = static_cast<std::uint32_t>(std::min(
+    std::uint64_t {limit} * default_workgroup_size, std::uint64_t {count}));
+  for (std::uint32_t first = 0U; first < count && stride != 0U; first += stride)
+  {
+    constants.first = first;
+    const std::uint32_t elements = std::min(count - first, stride);
+    command_buffer.pushConstants<Push>(
+      pipeline_layout, vk::ShaderStageFlagBits::eCompute, 0U, constants);
+    command_buffer.dispatch(compute_elementwise_groups(elements), 1U, 1U);
+  }
+}
+
 auto
 compute_grid_stride_groups(std::uint32_t count) -> std::uint32_t
 {
@@ -1044,7 +1084,6 @@ run_w1_copy(
 
   std::optional<compute_pipeline_bundle> bundle {};
   vk::raii::DescriptorSet                descriptor_set {nullptr};
-  const std::uint32_t                    groups = compute_elementwise_groups(count);
 
   const auto build_pipeline = [ & ] -> std::expected<bool, benchmark_error> {
     std::array<vk::SpecializationMapEntry, 1> entries {{
@@ -1077,9 +1116,8 @@ run_w1_copy(
     command_buffer.bindPipeline(vk::PipelineBindPoint::eCompute, *bundle->pipeline);
     command_buffer.bindDescriptorSets(
       vk::PipelineBindPoint::eCompute, *bundle->pipeline_layout, 0U, *descriptor_set, {});
-    command_buffer.pushConstants<push_data>(
-      *bundle->pipeline_layout, vk::ShaderStageFlagBits::eCompute, 0U, constants);
-    command_buffer.dispatch(groups, 1U, 1U);
+    dispatch_elementwise_chunks(
+      context, command_buffer, *bundle->pipeline_layout, count, constants);
   };
 
   if (options.validate)
@@ -1166,7 +1204,6 @@ run_w1_mul(
 
   std::optional<compute_pipeline_bundle> bundle {};
   vk::raii::DescriptorSet                descriptor_set {nullptr};
-  const std::uint32_t                    groups = compute_elementwise_groups(count);
 
   const auto build_pipeline = [ & ] -> std::expected<bool, benchmark_error> {
     std::array<vk::SpecializationMapEntry, 1> entries {{
@@ -1199,9 +1236,8 @@ run_w1_mul(
     command_buffer.bindPipeline(vk::PipelineBindPoint::eCompute, *bundle->pipeline);
     command_buffer.bindDescriptorSets(
       vk::PipelineBindPoint::eCompute, *bundle->pipeline_layout, 0U, *descriptor_set, {});
-    command_buffer.pushConstants<push_data>(
-      *bundle->pipeline_layout, vk::ShaderStageFlagBits::eCompute, 0U, constants);
-    command_buffer.dispatch(groups, 1U, 1U);
+    dispatch_elementwise_chunks(
+      context, command_buffer, *bundle->pipeline_layout, count, constants);
   };
 
   if (options.validate)
@@ -1602,7 +1638,6 @@ run_w4_histogram_variant(
 
   std::optional<compute_pipeline_bundle> bundle {};
   vk::raii::DescriptorSet                descriptor_set {nullptr};
-  const std::uint32_t                    groups = compute_elementwise_groups(count);
 
   const auto prepare_zero = [ & ] -> std::expected<void, benchmark_error> {
     return context.zero_buffer(
@@ -1653,9 +1688,8 @@ run_w4_histogram_variant(
     command_buffer.bindPipeline(vk::PipelineBindPoint::eCompute, *bundle->pipeline);
     command_buffer.bindDescriptorSets(
       vk::PipelineBindPoint::eCompute, *bundle->pipeline_layout, 0U, *descriptor_set, {});
-    command_buffer.pushConstants<push_data>(
-      *bundle->pipeline_layout, vk::ShaderStageFlagBits::eCompute, 0U, constants);
-    command_buffer.dispatch(groups, 1U, 1U);
+    dispatch_elementwise_chunks(
+      context, command_buffer, *bundle->pipeline_layout, count, constants);
   };
 
   if (options.validate)
@@ -1783,7 +1817,6 @@ run_w5_select(
   vk::raii::DescriptorSet downsweep_set {nullptr};
   vk::raii::DescriptorSet scatter_set {nullptr};
 
-  const std::uint32_t element_groups = compute_elementwise_groups(count);
   const std::uint32_t scan_groups    = compute_grid_stride_groups(count);
 
   const auto build_pipelines = [ & ] -> std::expected<bool, benchmark_error> {
@@ -1895,9 +1928,12 @@ run_w5_select(
     command_buffer.bindPipeline(vk::PipelineBindPoint::eCompute, *predicate_bundle->pipeline);
     command_buffer.bindDescriptorSets(
       vk::PipelineBindPoint::eCompute, *predicate_bundle->pipeline_layout, 0U, *predicate_set, {});
-    command_buffer.pushConstants<predicate_push>(
-      *predicate_bundle->pipeline_layout, vk::ShaderStageFlagBits::eCompute, 0U, predicate_constants);
-    command_buffer.dispatch(element_groups, 1U, 1U);
+    dispatch_elementwise_chunks(
+      context,
+      command_buffer,
+      *predicate_bundle->pipeline_layout,
+      count,
+      predicate_constants);
 
     insert_compute_barrier(command_buffer);
 
@@ -1924,9 +1960,12 @@ run_w5_select(
     command_buffer.bindPipeline(vk::PipelineBindPoint::eCompute, *scatter_bundle->pipeline);
     command_buffer.bindDescriptorSets(
       vk::PipelineBindPoint::eCompute, *scatter_bundle->pipeline_layout, 0U, *scatter_set, {});
-    command_buffer.pushConstants<scatter_push>(
-      *scatter_bundle->pipeline_layout, vk::ShaderStageFlagBits::eCompute, 0U, scatter_constants);
-    command_buffer.dispatch(element_groups, 1U, 1U);
+    dispatch_elementwise_chunks(
+      context,
+      command_buffer,
+      *scatter_bundle->pipeline_layout,
+      count,
+      scatter_constants);
   };
 
   if (options.validate)
@@ -2041,7 +2080,6 @@ run_w8_normalise(
   vk::raii::DescriptorSet                divide_set {nullptr};
 
   const std::uint32_t reduce_groups = compute_grid_stride_groups(count);
-  const std::uint32_t divide_groups = compute_elementwise_groups(count);
 
   const auto build_pipelines = [ & ] -> std::expected<bool, benchmark_error> {
     std::array<vk::SpecializationMapEntry, 1> single_entry {{
@@ -2108,9 +2146,12 @@ run_w8_normalise(
     command_buffer.bindPipeline(vk::PipelineBindPoint::eCompute, *divide_bundle->pipeline);
     command_buffer.bindDescriptorSets(
       vk::PipelineBindPoint::eCompute, *divide_bundle->pipeline_layout, 0U, *divide_set, {});
-    command_buffer.pushConstants<divide_push>(
-      *divide_bundle->pipeline_layout, vk::ShaderStageFlagBits::eCompute, 0U, divide_constants);
-    command_buffer.dispatch(divide_groups, 1U, 1U);
+    dispatch_elementwise_chunks(
+      context,
+      command_buffer,
+      *divide_bundle->pipeline_layout,
+      count,
+      divide_constants);
   };
 
   if (options.validate)

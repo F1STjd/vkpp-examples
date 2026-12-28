@@ -26,7 +26,7 @@ format_driver_version(std::uint32_t vendor_id, std::uint32_t raw_version)
   {
     const std::uint32_t major     = (raw_version >> 22U) & 0x3FFU;
     const std::uint32_t minor     = (raw_version >> 14) & 0xFFU;
-    const std::uint32_t secondary = (raw_version >> 6U) & 0x3FFU;
+    const std::uint32_t secondary = (raw_version >> 6U) & 0xFFU;
     const std::uint32_t tertiary  = raw_version & 0x3FU;
     return std::format(
       "{}.{}.{}.{} (raw {:#010x})",
