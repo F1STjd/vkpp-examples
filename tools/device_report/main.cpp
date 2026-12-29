@@ -205,6 +205,9 @@ print_selected_capabilities(const vkpp::selected_device_capabilities& selected)
   std::println("  int64_atomics: {}", enabled.int64_atomics);
   std::println("  float_atomics: {}", enabled.float_atomics);
   std::println("  float64: {}", enabled.float64);
+  std::println("  float16: {}", enabled.float16);
+  std::println(
+    "  storage_buffer_16_bit_access: {}", enabled.storage_buffer_16_bit_access);
   std::println(
     "  workgroup_memory_explicit_layout: {}",
     enabled.workgroup_memory_explicit_layout);
@@ -259,6 +262,9 @@ print_compute_capabilities(const vkpp::compute_capabilities& compute) -> void
     compute.workgroup_memory_explicit_layout);
   std::println("  shader_int64: {}", compute.shader_int64);
   std::println("  shader_float64: {}", compute.shader_float64);
+  std::println("  shader_float16: {}", compute.shader_float16);
+  std::println(
+    "  storage_buffer_16_bit_access: {}", compute.storage_buffer_16_bit_access);
   std::println(
     "  maximum_shared_memory_size: {} bytes",
     compute.maximum_shared_memory_size);
