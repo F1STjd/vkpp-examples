@@ -26,6 +26,29 @@ constexpr auto contraction = [] consteval -> auto {
     fiat::make_node(fiat::contract(), left, right, output));
 };
 
+constexpr auto contraction_epilogue = [] consteval -> auto {
+  constexpr fiat::graph_buffer<float> left {
+    .identity            = 0UZ,
+    .allocation_identity = 0UZ,
+  };
+  constexpr fiat::graph_buffer<float> right {
+    .identity            = 1UZ,
+    .allocation_identity = 1UZ,
+  };
+  constexpr fiat::graph_buffer<float> output {
+    .identity            = 2UZ,
+    .allocation_identity = 2UZ,
+    .initially_available = false,
+  };
+  return fiat::make_graph(
+    fiat::make_node(
+      fiat::contract() | fiat::transform(fiat::plus {}, 2.0F),
+      left,
+      right,
+      output));
+};
+
+template<bool Epilogue = false>
 auto
 check_product(
   vkpp::gpu::context& context,
@@ -53,12 +76,26 @@ check_product(
   auto output_array = context.allocate<float>(output_rows * output_columns);
   if (!left_array || !right_array || !output_array) { return false; }
 
-  const auto ran = vkpp::gpu::execute(
-    context,
-    contraction,
-    vkpp::gpu::matrix(*left_array, output_rows, inner_size),
-    vkpp::gpu::matrix(*right_array, inner_size, output_columns),
-    vkpp::gpu::matrix(*output_array, output_rows, output_columns));
+  const auto ran = [ & ] {
+    if constexpr (Epilogue)
+    {
+      return vkpp::gpu::execute(
+        context,
+        contraction_epilogue,
+        vkpp::gpu::matrix(*left_array, output_rows, inner_size),
+        vkpp::gpu::matrix(*right_array, inner_size, output_columns),
+        vkpp::gpu::matrix(*output_array, output_rows, output_columns));
+    }
+    else
+    {
+      return vkpp::gpu::execute(
+        context,
+        contraction,
+        vkpp::gpu::matrix(*left_array, output_rows, inner_size),
+        vkpp::gpu::matrix(*right_array, inner_size, output_columns),
+        vkpp::gpu::matrix(*output_array, output_rows, output_columns));
+    }
+  }();
   if (!ran) { return false; }
 
   auto result = context.download(*output_array);
@@ -80,6 +117,7 @@ check_product(
       {
         expected = static_cast<float>(inner_size) * static_cast<float>(column);
       }
+      if constexpr (Epilogue) { expected += 2.0F; }
       if ((*result)[ std::size_t {row} * output_columns + column ] != expected)
       {
         exact = false;
@@ -107,6 +145,29 @@ constexpr auto contraction_float16 = [] consteval -> auto {
     fiat::make_node(fiat::contract<fiat::float16>(), left, right, output));
 };
 
+constexpr auto contraction_float16_epilogue = [] consteval -> auto {
+  constexpr fiat::graph_buffer<fiat::float16> left {
+    .identity            = 0UZ,
+    .allocation_identity = 0UZ,
+  };
+  constexpr fiat::graph_buffer<fiat::float16> right {
+    .identity            = 1UZ,
+    .allocation_identity = 1UZ,
+  };
+  constexpr fiat::graph_buffer<float> output {
+    .identity            = 2UZ,
+    .allocation_identity = 2UZ,
+    .initially_available = false,
+  };
+  return fiat::make_graph(
+    fiat::make_node(
+      fiat::contract<fiat::float16>() | fiat::transform(fiat::plus {}, 2.0F),
+      left,
+      right,
+      output));
+};
+
+template<bool Epilogue = false>
 auto
 check_float16_product(
   vkpp::gpu::context& context,
@@ -135,12 +196,26 @@ check_float16_product(
   auto output_array = context.allocate<float>(output_rows * output_columns);
   if (!left_array || !right_array || !output_array) { return false; }
 
-  const auto ran = vkpp::gpu::execute(
-    context,
-    contraction_float16,
-    vkpp::gpu::matrix(*left_array, output_rows, inner_size),
-    vkpp::gpu::matrix(*right_array, inner_size, output_columns),
-    vkpp::gpu::matrix(*output_array, output_rows, output_columns));
+  const auto ran = [ & ] {
+    if constexpr (Epilogue)
+    {
+      return vkpp::gpu::execute(
+        context,
+        contraction_float16_epilogue,
+        vkpp::gpu::matrix(*left_array, output_rows, inner_size),
+        vkpp::gpu::matrix(*right_array, inner_size, output_columns),
+        vkpp::gpu::matrix(*output_array, output_rows, output_columns));
+    }
+    else
+    {
+      return vkpp::gpu::execute(
+        context,
+        contraction_float16,
+        vkpp::gpu::matrix(*left_array, output_rows, inner_size),
+        vkpp::gpu::matrix(*right_array, inner_size, output_columns),
+        vkpp::gpu::matrix(*output_array, output_rows, output_columns));
+    }
+  }();
   if (!ran)
   {
     if (
@@ -173,6 +248,7 @@ check_float16_product(
       {
         expected = static_cast<float>(inner_size) * static_cast<float>(column);
       }
+      if constexpr (Epilogue) { expected += 2.0F; }
       if ((*result)[ std::size_t {row} * output_columns + column ] != expected)
       {
         exact = false;
@@ -211,6 +287,13 @@ run_checks(vkpp::gpu::context& context) -> bool
       std::to_underlying(vkpp::app_error_code::invalid_data_size);
   std::println("mismatched matrix rejected: {}", rejected);
 
+  const bool epilogue_small_exact =
+    check_product<true>(context, 3U, 5U, 2U, false);
+  const bool epilogue_edge_exact =
+    check_product<true>(context, 17U, 19U, 18U, false);
+  std::println("epilogue small product exact: {}", epilogue_small_exact);
+  std::println("epilogue edge product exact: {}", epilogue_edge_exact);
+
   const std::array<std::optional<bool>, 4> float16_results {
     check_float16_product(context, 3U, 5U, 2U, false),
     check_float16_product(context, 16U, 16U, 16U, false),
@@ -243,12 +326,42 @@ run_checks(vkpp::gpu::context& context) -> bool
       "float16 acceptance product exact: {}",
       float16_results[ 3 ].value_or(false));
   }
+  const std::array<std::optional<bool>, 2> float16_epilogue_results {
+    check_float16_product<true>(context, 3U, 5U, 2U, false),
+    check_float16_product<true>(context, 17U, 19U, 18U, false),
+  };
+  const bool float16_epilogue_skipped = std::ranges::all_of(
+    float16_epilogue_results, [](const std::optional<bool>& result) -> bool {
+      return !result.has_value();
+    });
+  const bool float16_epilogue_exact =
+    float16_epilogue_skipped ||
+    std::ranges::all_of(
+      float16_epilogue_results, [](const std::optional<bool>& result) -> bool {
+        return result.value_or(false);
+      });
+  if (float16_epilogue_skipped)
+  {
+    std::println("float16 epilogue cooperative matrix unavailable: true");
+  }
+  else
+  {
+    std::println(
+      "float16 epilogue small product exact: {}",
+      float16_epilogue_results[ 0 ].value_or(false));
+    std::println(
+      "float16 epilogue edge product exact: {}",
+      float16_epilogue_results[ 1 ].value_or(false));
+  }
   return small_exact &&
          tile_exact &&
          edge_exact &&
          acceptance_exact &&
          rejected &&
-         float16_exact;
+         epilogue_small_exact &&
+         epilogue_edge_exact &&
+         float16_exact &&
+         float16_epilogue_exact;
 }
 
 } // namespace
