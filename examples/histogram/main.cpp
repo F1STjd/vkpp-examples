@@ -29,7 +29,7 @@ run_checks(vkpp::gpu::context& context) -> bool
     }) |
     std::ranges::to<std::vector>();
   std::array<std::uint32_t, 256> expected_mod {};
-  for (std::uint32_t bucket = 0U; bucket < 256U; ++bucket)
+  for (const std::uint32_t bucket : std::views::indices(256U))
   {
     expected_mod[ bucket ] = 1'024U + (bucket < 17U ? 1U : 0U);
   }

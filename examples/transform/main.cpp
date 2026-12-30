@@ -177,7 +177,7 @@ main() -> int
   {
     auto context = vkpp::gpu::context::create({
       .name              = "transform",
-      .enable_validation = false,
+      .enable_validation = true,
       .diagnostics       = diagnostics,
     });
     if (!context) { return 1; }
@@ -200,7 +200,10 @@ main() -> int
     capable = capabilities_hold(capabilities);
 
     const auto maximum      = context->maximum_element_count<float>();
-    const auto over_maximum = context->allocate<float>(maximum + 1U);
+    const auto over_maximum = context->allocate<float>(
+      maximum == std::numeric_limits<std::uint32_t>::max()
+        ? maximum
+        : maximum + 1U);
     limited =
       !over_maximum &&
       over_maximum.error().domain == vkpp::error_domain::application &&

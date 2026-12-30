@@ -94,11 +94,17 @@ run_checks(vkpp::gpu::context& context) -> bool
     (*host)[ 1 ].velocity_x,
     (*host)[ 1 ].velocity_y);
 
-  const bool match =
-    nearly_equal((*host)[ 0 ].position_x, expect[ 0 ].position_x) &&
-    nearly_equal((*host)[ 0 ].position_y, expect[ 0 ].position_y) &&
-    nearly_equal((*host)[ 1 ].position_x, expect[ 1 ].position_x) &&
-    nearly_equal((*host)[ 1 ].position_y, expect[ 1 ].position_y);
+  if (host->size() != expect.size()) { return false; }
+  bool match {true};
+  for (const auto index : std::views::indices(host->size()))
+  {
+    match =
+      match &&
+      nearly_equal((*host)[ index ].position_x, expect[ index ].position_x) &&
+      nearly_equal((*host)[ index ].position_y, expect[ index ].position_y) &&
+      nearly_equal((*host)[ index ].velocity_x, expect[ index ].velocity_x) &&
+      nearly_equal((*host)[ index ].velocity_y, expect[ index ].velocity_y);
+  }
   return match;
 }
 
