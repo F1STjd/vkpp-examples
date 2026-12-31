@@ -155,6 +155,28 @@ run_checks(vkpp::gpu::context& context) -> bool
   if (!wide_digit0_counts) { return false; }
   std::println("wide_digit0[0]: {}", (*wide_digit0_counts)[ 0 ]);
 
+  auto per_element_mod_out =
+    *gpu_mod |
+    fiat::histogram<256>(fiat::identity {}) |
+    fiat::per_element_histogram |
+    vkpp::gpu::execute(context);
+  auto per_element_global_out =
+    *gpu_mod |
+    fiat::histogram<256, fiat::histogram_mode::global>(fiat::identity {}) |
+    fiat::per_element_histogram |
+    workgroup |
+    vkpp::gpu::execute(context);
+  auto per_element_single_out =
+    *gpu_single |
+    fiat::histogram<256>(fiat::identity {}) |
+    fiat::subgroup |
+    fiat::per_element_histogram |
+    vkpp::gpu::execute(context);
+  if (!per_element_mod_out || !per_element_global_out || !per_element_single_out)
+  {
+    return false;
+  }
+
   return matches(context, *mod_out, expected_mod) &&
          matches(context, *digit0_out, expected_digit0) &&
          matches(context, *digit8_out, expected_digit8) &&
@@ -165,7 +187,10 @@ run_checks(vkpp::gpu::context& context) -> bool
          matches(context, *wg_digit8_out, expected_digit8) &&
          matches(context, *wg_mod_global_out, expected_mod) &&
          matches(context, *wg_single_out, expected_single) &&
-         matches(context, *wide_digit0_out, expected_digit0);
+         matches(context, *wide_digit0_out, expected_digit0) &&
+         matches(context, *per_element_mod_out, expected_mod) &&
+         matches(context, *per_element_global_out, expected_mod) &&
+         matches(context, *per_element_single_out, expected_single);
 }
 
 } // namespace
